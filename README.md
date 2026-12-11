@@ -1,5 +1,6 @@
 [![Gem Version](https://badge.fury.io/rb/shared_fs.svg)](https://badge.fury.io/rb/shared_fs)
 [![CircleCI](https://dl.circleci.com/status-badge/img/gh/sul-dlss/shared_fs/tree/main.svg?style=svg)](https://dl.circleci.com/status-badge/redirect/gh/sul-dlss/shared_fs/tree/main)
+[![codecov](https://codecov.io/gh/sul-dlss/shared_fs/graph/badge.svg?token=A9XORZK345)](https://codecov.io/gh/sul-dlss/shared_fs)
 
 # shared_fs
 
