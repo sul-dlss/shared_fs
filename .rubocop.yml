@@ -1,0 +1,17 @@
+plugins:
+  - rubocop-performance
+  - rubocop-rspec
+
+AllCops:
+  TargetRubyVersion: 4.0
+  NewCops: enable
+  DisplayCopNames: true
+  SuggestExtensions: false
+  Exclude:
+    - 'bin/**/*'
+    - 'vendor/**/*'
+
+# Development uses Ruby 4, but the gem still supports Ruby 3.4 consumers.
+Gemspec/RequiredRubyVersion:
+  Exclude:
+    - shared_fs.gemspec
