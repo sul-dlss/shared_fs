@@ -15,3 +15,12 @@ AllCops:
 Gemspec/RequiredRubyVersion:
   Exclude:
     - shared_fs.gemspec
+
+RSpec/ExampleLength:
+  Max: 15
+
+RSpec/MultipleExpectations:
+  Enabled: false
+
+RSpec/MultipleMemoizedHelpers:
+  Max: 6
