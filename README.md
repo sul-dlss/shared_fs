@@ -38,11 +38,9 @@ If the file isn't ready by the deadline, `wait_for` raises `SharedFs::NotReady`.
 /dor/workspace/bc123df4567/file.txt: missing, after 13 attempts over 120.0 s
 ```
 
-Jobs and robots can treat `SharedFs::NotReady` as retriable, so that longer waits happen through job or workflow retries rather than in process.
-
 ### Logging
 
-Every call that had to wait logs the path, attempts, elapsed time, and outcome: at `INFO` when the file became ready, at `WARN` when it raised `NotReady`. A call that finds the file on the first attempt logs nothing. Logs go to standard error by default; set another logger with:
+Every call that had to wait logs the path, attempts, elapsed time, and outcome: at `INFO` when the file became ready, at `WARN` when it raised `NotReady`, and at `ERROR` when another error was raised after waiting. A call that finds the file on the first attempt logs nothing. Logs go to standard error by default; set another logger with:
 
 ```ruby
 SharedFs.logger = Rails.logger

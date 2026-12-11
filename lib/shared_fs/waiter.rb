@@ -20,20 +20,27 @@ module SharedFs
     def call
       @started_at = now
       @attempts = 0
-      loop do
-        @attempts += 1
-        state = observe
-        return ready if state.nil?
-
-        remaining = DEADLINE - elapsed
-        not_ready(state) unless remaining.positive?
-        sleeper.call([delay, remaining].min)
-      end
+      poll
+    rescue SystemCallError => e
+      logger.error(describe(e.class.name)) if attempts > 1
+      raise
     end
 
     private
 
     attr_reader :path, :logger, :sleeper, :attempts
+
+    def poll
+      loop do
+        @attempts += 1
+        state = observe
+        return return_ready if state.nil?
+
+        remaining = DEADLINE - elapsed
+        raise_not_ready(state) unless remaining.positive?
+        sleeper.call([delay, remaining].min)
+      end
+    end
 
     # Opens the file, since NFS revalidates cached attributes on open.
     # @return [String, nil] the state of a file that is not ready, or nil if it is ready
@@ -49,12 +56,12 @@ module SharedFs
       (backoff / 2) + Random.rand(backoff / 2)
     end
 
-    def ready
+    def return_ready
       logger.info(describe('ready')) if attempts > 1
       path
     end
 
-    def not_ready(state)
+    def raise_not_ready(state)
       message = describe(state)
       logger.warn(message)
       raise NotReady, message

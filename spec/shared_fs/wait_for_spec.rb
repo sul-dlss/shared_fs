@@ -82,13 +82,31 @@ RSpec.describe SharedFs, '.wait_for' do
     end
   end
 
+  context 'when opening the file fails for another reason after waiting' do
+    before do
+      calls = 0
+      allow(File).to receive(:open).with(path).and_wrap_original do |original, *args, &block|
+        calls += 1
+        raise Errno::EACCES if calls == 3
+
+        original.call(*args, &block)
+      end
+    end
+
+    it 'logs the wait and raises the error' do
+      expect { described_class.wait_for(path) }.to raise_error(Errno::EACCES)
+      expect(log.string).to include("ERROR -- : #{path}: Errno::EACCES, after 3 attempts over")
+    end
+  end
+
   context 'when the file never appears' do
     it 'raises NotReady at the deadline, giving state, attempts, and elapsed time' do
       expect { described_class.wait_for(path) }.to raise_error(SharedFs::NotReady) do |error|
-        expect(error.message).to eq("#{path}: missing, after #{sleeps.size + 1} attempts over 120.0 s")
+        message = "#{path}: missing, after #{sleeps.size + 1} attempts over 120.0 s"
+        expect(error.message).to eq(message)
+        expect(log.string).to include("WARN -- : #{message}")
       end
       expect(sleeps.sum).to be_within(1e-9).of(120.0)
-      expect(log.string).to include("WARN -- : #{path}: missing, after #{sleeps.size + 1} attempts over 120.0 s")
     end
 
     it 'backs off exponentially with jitter, capped, until the deadline' do
@@ -96,11 +114,12 @@ RSpec.describe SharedFs, '.wait_for' do
       expect { described_class.wait_for(path) }.to raise_error(SharedFs::NotReady)
 
       # Backoff doubles from 0.5 s, with each sleep jittered to between half and all of it, up to 15 s.
-      backoffs = sleeps[0..-2].each_index.map { |i| [0.5 * (2**i), 15].min }
-      sleeps[0..-2].zip(backoffs).each do |slept, backoff|
+      backoff_sleeps = sleeps[0..-2] # the last sleep is cut short by the deadline
+      backoffs = backoff_sleeps.each_index.map { |i| [0.5 * (2**i), 15].min }
+      backoff_sleeps.zip(backoffs).each do |slept, backoff|
         expect(slept).to be_between(backoff / 2, backoff)
       end
-      expect(sleeps[0..-2]).not_to eq(backoffs)
+      expect(backoff_sleeps).not_to eq(backoffs)
       expect(sleeps.max).to be <= 15
       expect(sleeps.sum).to be_within(1e-9).of(120.0)
     end
