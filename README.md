@@ -26,7 +26,7 @@ The API is being built incrementally; see the draft ADR in [sul-dlss/dor-service
 path = SharedFs.wait_for(path)
 ```
 
-`wait_for(path)` returns the path once the file exists. Until then it polls, opening the file each time (NFS revalidates cached attributes on open), and sleeps between polls with exponential backoff (from 0.5 s, doubling, capped at 15 s) and jitter, for a total of up to 2 minutes.
+`wait_for(path)` returns the path once the file exists. Until then it polls, opening the file each time (NFS revalidates cached attributes on open), and sleeps between polls with exponential backoff (from 0.5 s, doubling, capped at 15 s) and jitter, for a total of up to 2 minutes, by default (see [Configuration](#configuration)).
 
 Only a missing file (`ENOENT`) or a stale file handle (`ESTALE`) means "not ready yet". Any other error (e.g., `EACCES`) is raised immediately, without waiting.
 
@@ -40,18 +40,90 @@ If the file isn't ready by the deadline, `wait_for` raises `SharedFs::NotReady`.
 
 ### Logging
 
-Every call that had to wait logs the path, attempts, elapsed time, and outcome: at `INFO` when the file became ready, at `WARN` when it raised `NotReady`, and at `ERROR` when another error was raised after waiting. A call that finds the file on the first attempt logs nothing. Logs go to standard error by default; set another logger with:
+Every call that had to wait logs the path, attempts, elapsed time, and outcome: at `INFO` when the file became ready, at `WARN` when it raised `NotReady`, and at `ERROR` when another error was raised after waiting. A call that finds the file on the first attempt logs nothing. Logs go to standard error by default; set another logger in the configuration (see below).
+
+## Configuration
+
+One policy governs all SharedFs calls. Set it once, e.g., in a Rails initializer:
 
 ```ruby
-SharedFs.logger = Rails.logger
+SharedFs.configure do |config|
+  config.deadline = 60
+  config.logger = Rails.logger
+end
 ```
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `deadline` | `120` | Total seconds to wait before raising `SharedFs::NotReady` |
+| `base_delay` | `0.5` | Seconds of backoff after the first attempt; it doubles after each attempt |
+| `max_delay` | `15` | Cap on the backoff, in seconds |
+| `jitter` | `0.5` | Fraction of each backoff that is randomized, from `0` (none) to `1` (all); `0.5` sleeps between half and all of the backoff; other values raise `ArgumentError` |
+| `transient_errors` | `[Errno::ENOENT, Errno::ESTALE]` | Errors that mean "not ready yet" and are retried; any other error is raised immediately |
+| `logger` | a `Logger` to standard error | Where waits are logged |
+| `sleeper` | `Kernel.sleep` | Called with the seconds to sleep between attempts |
+| `clock` | a monotonic clock | Called with no arguments, returning the current time in seconds |
+| `on_wait` | none | Called for every call that had to wait (see below) |
+
+To retry another error, add it to the transient errors:
+
+```ruby
+SharedFs.configure { |config| config.transient_errors += [Errno::EIO] }
+```
+
+`SharedFs.reset_config!` restores the defaults.
+
+### Per-call overrides
+
+Every call takes any setting as a keyword, which applies to that call only:
+
+```ruby
+SharedFs.wait_for(path, deadline: 300, max_delay: 30)
+```
+
+An unknown setting raises `ArgumentError`.
+
+### Metrics hook
+
+`on_wait` is called with a `SharedFs::Wait` for every call that had to wait, and not for calls that found the file on the first attempt. It has the `path`, the number of `attempts`, the `elapsed` seconds, the `outcome` (`:ready`, `:not_ready` when `NotReady` was raised, or `:error` when another error was raised), and the `error` raised (`nil` when ready):
+
+```ruby
+SharedFs.configure do |config|
+  config.on_wait = lambda do |wait|
+    StatsD.measure('shared_fs.wait', wait.elapsed, tags: ["outcome:#{wait.outcome}"])
+    Honeybadger.notify(wait.error, context: wait.to_h) if wait.outcome == :not_ready
+  end
+end
+```
+
+If the hook raises a `StandardError`, the error is logged and the call carries on as if the hook had succeeded.
 
 ### Tests
 
-So that specs don't actually sleep, replace the sleeper, which is called with the number of seconds to sleep:
+So that specs don't actually sleep, use `SharedFs::FakeSleeper`. It records each sleep instead of sleeping and advances its own clock, so deadlines pass instantly:
 
 ```ruby
-SharedFs.sleeper = ->(_seconds) {}
+let(:sleeper) { SharedFs::FakeSleeper.new }
+
+before do
+  SharedFs.configure do |config|
+    config.sleeper = sleeper
+    config.clock = sleeper.clock
+  end
+end
+
+after { SharedFs.reset_config! }
+
+it 'gives up' do
+  expect { SharedFs.wait_for(path) }.to raise_error(SharedFs::NotReady)
+  expect(sleeper.sleeps.sum).to be_within(0.001).of(120)
+end
+```
+
+Set `clock` along with `sleeper`: with only the sleeper replaced, a file that never appears would be polled without pause until 2 minutes of real time had passed. To change things partway through a wait (e.g., to create the file), pass a block, which is called with the number of sleeps so far after each sleep:
+
+```ruby
+sleeper = SharedFs::FakeSleeper.new { |count| File.write(path, 'content') if count == 2 }
 ```
 
 ## Development

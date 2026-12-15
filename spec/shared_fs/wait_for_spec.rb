@@ -6,24 +6,20 @@ RSpec.describe SharedFs, '.wait_for' do
   let(:dir) { Dir.mktmpdir }
   let(:path) { File.join(dir, 'file.txt') }
   let(:log) { StringIO.new }
-  let(:sleeps) { [] }
-  let(:clock) { [100.0] }
   let(:on_sleep) { ->(_count) {} }
+  let(:sleeper) { SharedFs::FakeSleeper.new { |count| on_sleep.call(count) } }
+  let(:sleeps) { sleeper.sleeps }
 
   before do
-    allow(Process).to receive(:clock_gettime).and_call_original
-    allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC) { clock[0] }
-    described_class.logger = Logger.new(log)
-    described_class.sleeper = lambda do |seconds|
-      sleeps << seconds
-      clock[0] += seconds
-      on_sleep.call(sleeps.size)
+    described_class.configure do |config|
+      config.logger = Logger.new(log)
+      config.sleeper = sleeper
+      config.clock = sleeper.clock
     end
   end
 
   after do
-    described_class.logger = nil
-    described_class.sleeper = nil
+    described_class.reset_config!
     FileUtils.remove_entry(dir)
   end
 
