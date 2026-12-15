@@ -22,7 +22,7 @@ module SharedFs
     # Checks the cheapest expectations first, stopping at the first that is not met.
     # @param file [File] the file, opened for reading
     # @return [String, nil] the state of a file that is not ready, or nil if it is ready
-    def check(file)
+    def unmet_state(file)
       check_size(file) || check_md5(file) || check_block(file)
     end
 
@@ -52,11 +52,11 @@ module SharedFs
     end
 
     def digest(file)
-      md5 = Digest::MD5.new
+      hasher = Digest::MD5.new
       while (chunk = file.read(CHUNK_SIZE))
-        md5 << chunk
+        hasher << chunk
       end
-      md5.hexdigest
+      hasher.hexdigest
     end
 
     def delimit(number)

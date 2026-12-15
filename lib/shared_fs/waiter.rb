@@ -11,7 +11,7 @@ module SharedFs
     # @param path [String, Pathname]
     # @param config [Configuration]
     # @param expectation [Expectation] the state the file must reach
-    def initialize(path, config:, expectation: Expectation.new)
+    def initialize(path, config:, expectation:)
       @path = path
       @config = config
       @expectation = expectation
@@ -49,7 +49,7 @@ module SharedFs
     # Opens the file, since NFS revalidates cached attributes on open.
     # @return [String, nil] the state of a file that is not ready, or nil if it is ready
     def observe
-      File.open(path) { |file| expectation.check(file) }
+      File.open(path) { |file| expectation.unmet_state(file) }
     rescue *config.transient_errors => e
       STATE_DESCRIPTIONS.fetch(e.class, e.class.name)
     end

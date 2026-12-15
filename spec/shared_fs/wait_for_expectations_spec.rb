@@ -18,6 +18,9 @@ RSpec.describe SharedFs, '.wait_for' do
     end
   end
 
+  # MD5 of "content"
+  def digest = '9a0364b9e99bb480dd25e1f0284c8555'
+
   after do
     described_class.reset_config!
     FileUtils.remove_entry(dir)
@@ -25,9 +28,9 @@ RSpec.describe SharedFs, '.wait_for' do
 
   describe 'size:' do
     context 'when the file grows to the expected size after 2 polls' do
-      before { File.write(path, 'con') }
-
       let(:on_sleep) { ->(count) { File.write(path, 'content') if count == 1 } }
+
+      before { File.write(path, 'con') }
 
       it 'returns the path' do
         expect(described_class.wait_for(path, size: 7)).to eq(path)
@@ -46,12 +49,10 @@ RSpec.describe SharedFs, '.wait_for' do
   end
 
   describe 'md5:' do
-    let(:digest) { '9a0364b9e99bb480dd25e1f0284c8555' } # MD5 of "content"
-
     context 'when the file gets the expected content after 2 polls' do
-      before { File.write(path, 'partial') }
-
       let(:on_sleep) { ->(count) { File.write(path, 'content') if count == 1 } }
+
+      before { File.write(path, 'partial') }
 
       it 'returns the path' do
         expect(described_class.wait_for(path, md5: digest)).to eq(path)
@@ -80,9 +81,9 @@ RSpec.describe SharedFs, '.wait_for' do
   end
 
   describe 'a block' do
-    before { File.write(path, '<a>') }
-
     let(:complete) { ->(pathname) { pathname.read.end_with?('</a>') } }
+
+    before { File.write(path, '<a>') }
 
     context 'when the block is truthy after 2 polls' do
       let(:on_sleep) { ->(count) { File.write(path, '<a></a>') if count == 1 } }
@@ -160,17 +161,15 @@ RSpec.describe SharedFs, '.wait_for' do
   end
 
   describe 'combined expectations' do
-    let(:digest) { '9a0364b9e99bb480dd25e1f0284c8555' } # MD5 of "content"
-
     context 'when the file meets all of them after 3 polls' do
-      before { File.write(path, 'con') }
-
       let(:on_sleep) do
         lambda do |count|
           File.write(path, 'CONTENT') if count == 1 # the right size, but the wrong digest
           File.write(path, 'content') if count == 2
         end
       end
+
+      before { File.write(path, 'con') }
 
       it 'returns the path' do
         expect(described_class.wait_for(path, size: 7, md5: digest) { |pathname| pathname.read == 'content' })
