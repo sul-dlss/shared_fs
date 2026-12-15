@@ -3,32 +3,32 @@
 module SharedFs
   # Polls a path until the file exists, backing off between polls until a deadline.
   class Waiter
-    DEADLINE = 120 # seconds
-    BASE_DELAY = 0.5 # seconds
-    MAX_DELAY = 15 # seconds
-    # Errors that mean the file is not there yet, mapped to the state they describe
-    NOT_READY_ERRORS = { Errno::ENOENT => 'missing', Errno::ESTALE => 'stale' }.freeze
+    # How a not-ready file is described, by error; other transient errors are described by class name
+    STATES = { Errno::ENOENT => 'missing', Errno::ESTALE => 'stale' }.freeze
+    # The level at which each outcome of a call that had to wait is logged
+    LOG_LEVELS = { ready: :info, not_ready: :warn, error: :error }.freeze
 
-    def initialize(path, logger:, sleeper:)
+    # @param path [String, Pathname]
+    # @param config [Configuration]
+    def initialize(path, config:)
       @path = path
-      @logger = logger
-      @sleeper = sleeper
+      @config = config
     end
 
     # @return the path, once the file exists
     # @raise [SharedFs::NotReady] if the file does not exist by the deadline
     def call
-      @started_at = now
+      @started_at = config.clock.call
       @attempts = 0
       poll
     rescue SystemCallError => e
-      logger.error(describe(e.class.name)) if attempts > 1
+      report(:error, e.class.name, error: e) if attempts > 1
       raise
     end
 
     private
 
-    attr_reader :path, :logger, :sleeper, :attempts
+    attr_reader :path, :config, :attempts
 
     def poll
       loop do
@@ -36,9 +36,9 @@ module SharedFs
         state = observe
         return return_ready if state.nil?
 
-        remaining = DEADLINE - elapsed
+        remaining = config.deadline - elapsed
         raise_not_ready(state) unless remaining.positive?
-        sleeper.call([delay, remaining].min)
+        config.sleeper.call([delay, remaining].min)
       end
     end
 
@@ -46,37 +46,52 @@ module SharedFs
     # @return [String, nil] the state of a file that is not ready, or nil if it is ready
     def observe
       File.open(path) { nil }
-    rescue *NOT_READY_ERRORS.keys => e
-      NOT_READY_ERRORS.fetch(e.class)
+    rescue *config.transient_errors => e
+      STATES.fetch(e.class, e.class.name)
     end
 
-    # Exponential backoff with "equal jitter": between half and all of the backoff, so delays still grow.
+    # Exponential backoff with jitter: the jittered fraction of the backoff is randomized.
+    # With the default jitter (0.5), delays are between half and all of the backoff, so they still grow.
     def delay
-      backoff = [BASE_DELAY * (2**(attempts - 1)), MAX_DELAY].min
-      (backoff / 2) + Random.rand(backoff / 2)
+      jittered = (backoff * config.jitter).to_f
+      backoff - jittered + (jittered.positive? ? Random.rand(jittered) : 0)
+    end
+
+    def backoff
+      [config.base_delay * (2**(attempts - 1)), config.max_delay].min
     end
 
     def return_ready
-      logger.info(describe('ready')) if attempts > 1
+      report(:ready, 'ready') if attempts > 1
       path
     end
 
     def raise_not_ready(state)
-      message = describe(state)
-      logger.warn(message)
-      raise NotReady, message
+      seconds = elapsed
+      error = NotReady.new(describe(state, seconds))
+      report(:not_ready, state, error:, seconds:)
+      raise error
     end
 
-    def describe(state)
-      "#{path}: #{state}, after #{attempts} attempts over #{format('%.1f', elapsed)} s"
+    # Logs a call that had to wait and calls the on_wait hook.
+    def report(outcome, state, error: nil, seconds: elapsed)
+      config.logger.public_send(LOG_LEVELS.fetch(outcome), describe(state, seconds))
+      call_hook(Wait.new(path:, attempts:, elapsed: seconds, outcome:, error:))
+    end
+
+    # A failing hook (e.g., metrics being unavailable) is logged rather than failing the call.
+    def call_hook(wait)
+      config.on_wait&.call(wait)
+    rescue StandardError => e
+      config.logger.error("on_wait hook failed: #{e.class}: #{e.message}")
+    end
+
+    def describe(state, seconds)
+      "#{path}: #{state}, after #{attempts} attempts over #{format('%.1f', seconds)} s"
     end
 
     def elapsed
-      now - @started_at
-    end
-
-    def now
-      Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      config.clock.call - @started_at
     end
   end
 end
