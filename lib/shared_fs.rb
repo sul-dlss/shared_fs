@@ -24,13 +24,17 @@ module SharedFs
       @config = nil
     end
 
-    # Waits for a file to exist.
+    # Waits for a file to exist and reach an expected state.
     # @param path [String, Pathname]
+    # @param size [Integer, nil] the expected size in bytes
+    # @param md5 [String, nil] the expected MD5 digest, in hexadecimal
+    # @yieldparam path [Pathname] the path, once the file exists and meets any size and md5 expectations
+    # @yieldreturn [Object] a falsy value if the file is not ready
     # @param overrides [Hash] settings of Configuration that apply to this call only (e.g., deadline: 300)
-    # @return [String, Pathname] the path, once the file exists
-    # @raise [SharedFs::NotReady] if the file does not exist by the deadline
-    def wait_for(path, **overrides)
-      Waiter.new(path, config: config.with(**overrides)).call
+    # @return [String, Pathname] the path, once the file is ready
+    # @raise [SharedFs::NotReady] if the file is not ready by the deadline
+    def wait_for(path, size: nil, md5: nil, **overrides, &)
+      Waiter.new(path, config: config.with(**overrides), expectation: Expectation.new(size:, md5:, &)).call
     end
   end
 end

@@ -26,9 +26,38 @@ The API is being built incrementally; see the draft ADR in [sul-dlss/dor-service
 path = SharedFs.wait_for(path)
 ```
 
-`wait_for(path)` returns the path once the file exists. Until then it polls, opening the file each time (NFS revalidates cached attributes on open), and sleeps between polls with exponential backoff (from 0.5 s, doubling, capped at 15 s) and jitter, for a total of up to 2 minutes, by default (see [Configuration](#configuration)).
+`wait_for(path)` returns the path once the file exists (and is in any [expected state](#waiting-for-an-expected-state)). Until then it polls, opening the file each time (NFS revalidates cached attributes on open), and sleeps between polls with exponential backoff (from 0.5 s, doubling, capped at 15 s) and jitter, for a total of up to 2 minutes, by default (see [Configuration](#configuration)).
 
 Only a missing file (`ENOENT`) or a stale file handle (`ESTALE`) means "not ready yet". Any other error (e.g., `EACCES`) is raised immediately, without waiting.
+
+### Waiting for an expected state
+
+Callers usually know what a file should look like, so `wait_for` can wait for that state, not just for the file to exist:
+
+```ruby
+SharedFs.wait_for(path, size: file.size)                         # size in bytes, e.g., from Cocina
+SharedFs.wait_for(path, md5: digest)                             # hexadecimal MD5 digest, in either case
+SharedFs.wait_for(path) { |p| Nokogiri::XML(p.read, &:strict) }  # a check that must succeed
+```
+
+| Expectation | Not ready while |
+| --- | --- |
+| `size:` | the file's size differs from the expected size |
+| `md5:` | the MD5 digest of the file's content differs from the expected digest |
+| a block | the block returns `nil` or `false`, or raises `SharedFs::NotYet` |
+
+Expectations can be combined (e.g., `size:` and `md5:` and a block). They are checked in that order, cheapest first, and checking stops at the first one that isn't met, so the digest is computed only once the size is right, and the block is called only once the size and digest are right.
+
+The block is called with the path as a `Pathname`. To say why the file isn't ready, raise `SharedFs::NotYet` with a message, which `NotReady` reports as the state:
+
+```ruby
+SharedFs.wait_for(path) do |p|
+  json = JSON.parse(p.read)
+  json['complete'] || raise(SharedFs::NotYet, 'incomplete manifest')
+end
+```
+
+Any other error raised by the block (e.g., `Nokogiri::XML::SyntaxError` from a strict parse) is raised immediately, without waiting, except the transient errors (by default `ENOENT` and `ESTALE`), which mean "not ready yet" wherever they are raised. To retry a parse that fails while the file is still being written, rescue its error in the block and return `false` or raise `SharedFs::NotYet`.
 
 ### `SharedFs::NotReady`
 
@@ -36,11 +65,17 @@ If the file isn't ready by the deadline, `wait_for` raises `SharedFs::NotReady`.
 
 ```
 /dor/workspace/bc123df4567/file.txt: missing, after 13 attempts over 120.0 s
+/dor/workspace/bc123df4567/file.txt: exists, size 1,024 of 5,000,000, after 13 attempts over 120.0 s
+/dor/workspace/bc123df4567/file.txt: md5 mismatch (expected 9a0364b9e99bb480dd25e1f0284c8555, got 795f3202b17cb6bc3d4b771d8c6c9eaf), after 13 attempts over 120.0 s
+/dor/workspace/bc123df4567/file.txt: block returned false, after 13 attempts over 120.0 s
+/dor/workspace/bc123df4567/file.txt: incomplete manifest, after 13 attempts over 120.0 s
 ```
+
+The last is from a block that raised `SharedFs::NotYet, 'incomplete manifest'`; one raised without a message is reported as `not yet`.
 
 ### Logging
 
-Every call that had to wait logs the path, attempts, elapsed time, and outcome: at `INFO` when the file became ready, at `WARN` when it raised `NotReady`, and at `ERROR` when another error was raised after waiting. A call that finds the file on the first attempt logs nothing. Logs go to standard error by default; set another logger in the configuration (see below).
+Every call that had to wait logs the path, attempts, elapsed time, and outcome: at `INFO` when the file became ready, at `WARN` when it raised `NotReady`, and at `ERROR` when another error was raised after waiting. A call that finds the file ready on the first attempt logs nothing. Logs go to standard error by default; set another logger in the configuration (see below).
 
 ## Configuration
 
@@ -85,7 +120,7 @@ An unknown setting raises `ArgumentError`.
 
 ### Metrics hook
 
-`on_wait` is called with a `SharedFs::Wait` for every call that had to wait, and not for calls that found the file on the first attempt. It has the `path`, the number of `attempts`, the `elapsed` seconds, the `outcome` (`:ready`, `:not_ready` when `NotReady` was raised, or `:error` when another error was raised), and the `error` raised (`nil` when ready):
+`on_wait` is called with a `SharedFs::Wait` for every call that had to wait, and not for calls that found the file ready on the first attempt. It has the `path`, the number of `attempts`, the `elapsed` seconds, the `outcome` (`:ready`, `:not_ready` when `NotReady` was raised, or `:error` when another error was raised), and the `error` raised (`nil` when ready):
 
 ```ruby
 SharedFs.configure do |config|
