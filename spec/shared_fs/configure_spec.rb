@@ -43,6 +43,11 @@ RSpec.describe SharedFs, '.configure' do
     expect(sleeper.sleeps.first(4)).to eq([1, 2, 3, 3])
   end
 
+  it 'rejects jitter outside 0 to 1' do
+    expect { described_class.configure { |config| config.jitter = 1.5 } }.to raise_error(ArgumentError, /jitter/)
+    expect { described_class.wait_for(path, jitter: -0.1) }.to raise_error(ArgumentError, /jitter/)
+  end
+
   it 'applies per-call overrides to that call only' do
     expect { described_class.wait_for(path, deadline: 5) }.to raise_error(SharedFs::NotReady, /over 5.0 s/)
     expect { described_class.wait_for(path) }.to raise_error(SharedFs::NotReady, /over 120.0 s/)

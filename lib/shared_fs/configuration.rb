@@ -26,7 +26,16 @@ module SharedFs
     #   @return [#call] returns the current time in seconds, for measuring elapsed time (default a monotonic clock)
     # @!attribute on_wait
     #   @return [#call, nil] called with a SharedFs::Wait for every call that had to wait (default none)
-    attr_accessor(*SETTINGS)
+    attr_accessor(*(SETTINGS - [:jitter]))
+    attr_reader :jitter
+
+    # @param value [Numeric] from 0 to 1
+    # @raise [ArgumentError] if the value is outside 0 to 1
+    def jitter=(value)
+      raise ArgumentError, "jitter must be from 0 to 1, not #{value.inspect}" unless (0..1).cover?(value)
+
+      @jitter = value
+    end
 
     def initialize
       @deadline = 120

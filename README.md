@@ -58,7 +58,7 @@ end
 | `deadline` | `120` | Total seconds to wait before raising `SharedFs::NotReady` |
 | `base_delay` | `0.5` | Seconds of backoff after the first attempt; it doubles after each attempt |
 | `max_delay` | `15` | Cap on the backoff, in seconds |
-| `jitter` | `0.5` | Fraction of each backoff that is randomized, from `0` (none) to `1` (all); `0.5` sleeps between half and all of the backoff |
+| `jitter` | `0.5` | Fraction of each backoff that is randomized, from `0` (none) to `1` (all); `0.5` sleeps between half and all of the backoff; other values raise `ArgumentError` |
 | `transient_errors` | `[Errno::ENOENT, Errno::ESTALE]` | Errors that mean "not ready yet" and are retried; any other error is raised immediately |
 | `logger` | a `Logger` to standard error | Where waits are logged |
 | `sleeper` | `Kernel.sleep` | Called with the seconds to sleep between attempts |

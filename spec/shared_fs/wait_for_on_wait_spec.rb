@@ -72,6 +72,13 @@ RSpec.describe SharedFs, '.wait_for' do
       end
     end
 
+    context 'when the deadline passes on the first attempt' do
+      it 'is not called' do
+        expect { described_class.wait_for(path, deadline: 0) }.to raise_error(SharedFs::NotReady)
+        expect(waits).to be_empty
+      end
+    end
+
     context 'when another error is raised on the first attempt' do
       before { allow(File).to receive(:open).with(path).and_raise(Errno::EACCES) }
 
@@ -86,7 +93,7 @@ RSpec.describe SharedFs, '.wait_for' do
 
       it 'logs the error and still returns the path' do
         expect(described_class.wait_for(path, on_wait: ->(_wait) { raise 'metrics down' })).to eq(path)
-        expect(log.string).to include('ERROR -- : on_wait hook failed: RuntimeError: metrics down')
+        expect(log.string).to include("ERROR -- : #{path}: on_wait hook failed: RuntimeError: metrics down")
       end
     end
   end

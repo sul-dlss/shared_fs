@@ -4,7 +4,7 @@ module SharedFs
   # Polls a path until the file exists, backing off between polls until a deadline.
   class Waiter
     # How a not-ready file is described, by error; other transient errors are described by class name
-    STATES = { Errno::ENOENT => 'missing', Errno::ESTALE => 'stale' }.freeze
+    STATE_DESCRIPTIONS = { Errno::ENOENT => 'missing', Errno::ESTALE => 'stale' }.freeze
     # The level at which each outcome of a call that had to wait is logged
     LOG_LEVELS = { ready: :info, not_ready: :warn, error: :error }.freeze
 
@@ -47,7 +47,7 @@ module SharedFs
     def observe
       File.open(path) { nil }
     rescue *config.transient_errors => e
-      STATES.fetch(e.class, e.class.name)
+      STATE_DESCRIPTIONS.fetch(e.class, e.class.name)
     end
 
     # Exponential backoff with jitter: the jittered fraction of the backoff is randomized.
@@ -73,17 +73,17 @@ module SharedFs
       raise error
     end
 
-    # Logs a call that had to wait and calls the on_wait hook.
+    # Logs the outcome and, if the call had to wait, calls the on_wait hook.
     def report(outcome, state, error: nil, seconds: elapsed)
       config.logger.public_send(LOG_LEVELS.fetch(outcome), describe(state, seconds))
-      call_hook(Wait.new(path:, attempts:, elapsed: seconds, outcome:, error:))
+      call_hook(Wait.new(path:, attempts:, elapsed: seconds, outcome:, error:)) if attempts > 1
     end
 
     # A failing hook (e.g., metrics being unavailable) is logged rather than failing the call.
     def call_hook(wait)
       config.on_wait&.call(wait)
     rescue StandardError => e
-      config.logger.error("on_wait hook failed: #{e.class}: #{e.message}")
+      config.logger.error("#{path}: on_wait hook failed: #{e.class}: #{e.message}")
     end
 
     def describe(state, seconds)
