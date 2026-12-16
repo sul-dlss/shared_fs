@@ -28,6 +28,8 @@ path = SharedFs.wait_for(path)
 
 `wait_for(path)` returns the path once the file exists (and, if given, meets the [expected state](#waiting-for-an-expected-state)). Until then it polls, opening the file each time (NFS revalidates cached attributes on open), and sleeps between polls with exponential backoff (from 0.5 s, doubling, capped at 15 s) and jitter, for a total of up to 2 minutes, by default (see [Configuration](#configuration)).
 
+While the file is missing, each poll also lists the directories on the way to it: the deepest ancestor that exists, then each directory below it. An NFS client can cache a "not found" (a negative lookup) and keep answering from that cache however often the file is opened, until the directory is listed; in [one case](https://github.com/sul-dlss/dor-services-app/issues/6384#issuecomment-7594922655), for more than 15 hours. So retrying alone isn't enough. When a symlink on the way doesn't resolve (e.g., a bag file linked to the workspace), the directories on the way to its target are listed instead. No directories are listed once the file exists, even if it isn't yet in the expected state. A directory that can't be listed is skipped.
+
 Only a missing file (`ENOENT`) or a stale file handle (`ESTALE`), or a file not yet in the expected state, means "not ready yet". Any other error (e.g., `EACCES`) is raised immediately, without waiting.
 
 ### Waiting for an expected state
@@ -70,13 +72,14 @@ If the file isn't ready by the deadline, `wait_for` raises `SharedFs::NotReady`.
 
 ```
 /dor/workspace/bc123df4567/file.txt: missing, after 13 attempts over 120.0 s
+/dor/export/bc123df4567/data/metadata/versionMetadata.xml: missing symlink target /dor/workspace/bc/123/df/4567/bc123df4567/metadata/versionMetadata.xml, after 13 attempts over 120.0 s
 /dor/workspace/bc123df4567/file.txt: exists, size 1,024 of 5,000,000, after 13 attempts over 120.0 s
 /dor/workspace/bc123df4567/file.txt: exists, md5 mismatch, after 13 attempts over 120.0 s
 /dor/workspace/bc123df4567/file.txt: exists, block returned false, after 13 attempts over 120.0 s
 /dor/workspace/bc123df4567/file.txt: exists, not yet: version 2 of 3, after 13 attempts over 120.0 s
 ```
 
-The last is the message of the `SharedFs::NotYet` the block raised; without a message, the state is `exists, not yet`. If the block raises another error, it is logged (when the call had waited) like any other error.
+The second is for a file that is a symlink, or is reached through one, whose target doesn't resolve: it names the target, since that is what is missing. The last is the message of the `SharedFs::NotYet` the block raised; without a message, the state is `exists, not yet`. If the block raises another error, it is logged (when the call had waited) like any other error.
 
 ### Logging
 
