@@ -48,6 +48,12 @@ SharedFs.wait_for(path) { |p| JSON.parse(p.read)['version'] >= expected }
 
 Expectations can be combined (e.g., `size:` and `md5:`); the file is ready once it meets all of them. They are checked in the order above, and a later one is checked only once the earlier ones are met, so a block isn't called until the size and digest match.
 
+When you know both, pass `size:` with `md5:`. Each poll with `md5:` reads and hashes the whole file, which is slow for a large file and gets slower as a partly written file grows. With `size:` as well, the digest is computed only once the size matches, so a large file is normally hashed once:
+
+```ruby
+SharedFs.wait_for(path, size: file.size, md5: digest)
+```
+
 Any error raised by the block other than `SharedFs::NotYet` is raised immediately, without waiting, even one (such as `ENOENT`) that would mean "not ready yet" when opening the file. So that a parse of a partly written file is retried rather than raised, rescue the parse error and raise `SharedFs::NotYet` with its message. A block that raises `SharedFs::NotYet` must still return a truthy value once the file is ready:
 
 ```ruby
