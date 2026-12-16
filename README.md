@@ -26,9 +26,43 @@ The API is being built incrementally; see the draft ADR in [sul-dlss/dor-service
 path = SharedFs.wait_for(path)
 ```
 
-`wait_for(path)` returns the path once the file exists. Until then it polls, opening the file each time (NFS revalidates cached attributes on open), and sleeps between polls with exponential backoff (from 0.5 s, doubling, capped at 15 s) and jitter, for a total of up to 2 minutes, by default (see [Configuration](#configuration)).
+`wait_for(path)` returns the path once the file exists (and, if given, meets the [expected state](#waiting-for-an-expected-state)). Until then it polls, opening the file each time (NFS revalidates cached attributes on open), and sleeps between polls with exponential backoff (from 0.5 s, doubling, capped at 15 s) and jitter, for a total of up to 2 minutes, by default (see [Configuration](#configuration)).
 
-Only a missing file (`ENOENT`) or a stale file handle (`ESTALE`) means "not ready yet". Any other error (e.g., `EACCES`) is raised immediately, without waiting.
+Only a missing file (`ENOENT`) or a stale file handle (`ESTALE`), or a file not yet in the expected state, means "not ready yet". Any other error (e.g., `EACCES`) is raised immediately, without waiting.
+
+### Waiting for an expected state
+
+Callers usually know what a file should look like, so `wait_for` can wait for an expected state, not just existence:
+
+```ruby
+SharedFs.wait_for(path, size: file.size)
+SharedFs.wait_for(path, md5: digest)
+SharedFs.wait_for(path) { |p| JSON.parse(p.read)['version'] >= expected }
+```
+
+| Expectation | The file is not ready yet while |
+| --- | --- |
+| `size:` | its size in bytes differs from `size` |
+| `md5:` | its MD5 digest differs from `md5` (hexadecimal, in either case) |
+| a block | the block, called with the path as a `Pathname`, returns a falsy value or raises `SharedFs::NotYet` |
+
+Expectations can be combined (e.g., `size:` and `md5:`); the file is ready once it meets all of them. They are checked in the order above, and a later one is checked only once the earlier ones are met, so a block isn't called until the size and digest match.
+
+When you know both, pass `size:` with `md5:`. Each poll with `md5:` reads and hashes the whole file, which is slow for a large file and gets slower as a partly written file grows. With `size:` as well, the digest is computed only once the size matches, so a large file is normally hashed once:
+
+```ruby
+SharedFs.wait_for(path, size: file.size, md5: digest)
+```
+
+Any error raised by the block other than `SharedFs::NotYet` is raised immediately, without waiting, even one (such as `ENOENT`) that would mean "not ready yet" when opening the file. So that a parse of a partly written file is retried rather than raised, rescue the parse error and raise `SharedFs::NotYet` with its message. A block that raises `SharedFs::NotYet` must still return a truthy value once the file is ready:
+
+```ruby
+SharedFs.wait_for(path) do |p|
+  Nokogiri::XML(p.read, &:strict)
+rescue Nokogiri::XML::SyntaxError => e
+  raise SharedFs::NotYet, e.message
+end
+```
 
 ### `SharedFs::NotReady`
 
@@ -36,7 +70,13 @@ If the file isn't ready by the deadline, `wait_for` raises `SharedFs::NotReady`.
 
 ```
 /dor/workspace/bc123df4567/file.txt: missing, after 13 attempts over 120.0 s
+/dor/workspace/bc123df4567/file.txt: exists, size 1,024 of 5,000,000, after 13 attempts over 120.0 s
+/dor/workspace/bc123df4567/file.txt: exists, md5 mismatch, after 13 attempts over 120.0 s
+/dor/workspace/bc123df4567/file.txt: exists, block returned false, after 13 attempts over 120.0 s
+/dor/workspace/bc123df4567/file.txt: exists, not yet: version 2 of 3, after 13 attempts over 120.0 s
 ```
+
+The last is the message of the `SharedFs::NotYet` the block raised; without a message, the state is `exists, not yet`. If the block raises another error, it is logged (when the call had waited) like any other error.
 
 ### Logging
 

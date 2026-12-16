@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 module SharedFs
-  # Polls a path until the file exists, backing off between polls until a deadline.
+  # Polls a path until the file exists and meets an expectation, backing off between polls until a deadline.
   class Waiter
     # How a not-ready file is described, by error; other transient errors are described by class name
     STATE_DESCRIPTIONS = { Errno::ENOENT => 'missing', Errno::ESTALE => 'stale' }.freeze
@@ -10,25 +10,29 @@ module SharedFs
 
     # @param path [String, Pathname]
     # @param config [Configuration]
-    def initialize(path, config:)
+    # @param expectation [Expectation] the state the file must reach
+    def initialize(path, config:, expectation: Expectation.new)
       @path = path
       @config = config
+      @expectation = expectation
     end
 
-    # @return the path, once the file exists
-    # @raise [SharedFs::NotReady] if the file does not exist by the deadline
+    # @return the path, once the file exists and meets the expectation
+    # @raise [SharedFs::NotReady] if the file does not reach the expected state by the deadline
     def call
-      @started_at = config.clock.call
       @attempts = 0
+      @started_at = config.clock.call
       poll
-    rescue SystemCallError => e
+    rescue NotReady
+      raise
+    rescue StandardError => e
       report(:error, e.class.name, error: e) if attempts > 1
       raise
     end
 
     private
 
-    attr_reader :path, :config, :attempts
+    attr_reader :path, :config, :expectation, :attempts
 
     def poll
       loop do
@@ -42,10 +46,21 @@ module SharedFs
       end
     end
 
-    # Opens the file, since NFS revalidates cached attributes on open.
+    # The block is checked outside the rescue, so that errors it raises are not taken for transient ones.
     # @return [String, nil] the state of a file that is not ready, or nil if it is ready
     def observe
-      File.open(path) { nil }
+      state = observe_file
+      return state if state
+
+      shortfall = expectation.check_proc_shortfall(path)
+      "exists, #{shortfall}" if shortfall
+    end
+
+    # Opens the file, since NFS revalidates cached attributes on open.
+    # @return [String, nil] the state of a file that is missing, stale, or the wrong size or digest
+    def observe_file
+      shortfall = File.open(path) { |io| expectation.file_shortfall(io) }
+      "exists, #{shortfall}" if shortfall
     rescue *config.transient_errors => e
       STATE_DESCRIPTIONS.fetch(e.class, e.class.name)
     end
