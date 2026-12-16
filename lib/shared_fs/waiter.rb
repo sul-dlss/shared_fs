@@ -69,8 +69,9 @@ module SharedFs
     # a cached "not found".
     # @return [String] the state of the missing file, naming the target of a symlink that doesn't resolve
     def refresh_missing
-      resolved = DirectoryRefresher.new.call(path)
-      resolved == File.expand_path(path) ? 'missing' : "missing symlink target #{resolved}"
+      missing = STATE_DESCRIPTIONS.fetch(Errno::ENOENT)
+      target = DirectoryRefresher.new.call(path)
+      target ? "#{missing} symlink target #{target}" : missing
     end
 
     # Exponential backoff with jitter: the jittered fraction of the backoff is randomized.

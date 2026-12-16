@@ -12,34 +12,35 @@ module SharedFs
     # When a symlink on the way doesn't resolve, does the same along its target's path.
     # Best effort: a directory that can't be listed (e.g., EACCES, or removed meanwhile) is skipped.
     # @param path [String, Pathname] a path that was not found
-    # @return [String] the path, expanded, with any symlink on the way that doesn't resolve replaced by
-    #   its target, so that it names what is missing
+    # @return [String, nil] if a symlink on the way doesn't resolve, the path it leads to (the target,
+    #   followed by the rest of the path), since that is what is missing; otherwise nil
     def call(path)
       refresh(File.expand_path(path), MAX_SYMLINKS)
     rescue SystemCallError # e.g., a link removed while being followed
-      File.expand_path(path)
+      nil
     end
 
     private
 
-    def refresh(path, symlinks_left)
-      link, names_after = descend(path)
-      return path unless link && symlinks_left.positive?
+    def refresh(path, symlinks_left, target = nil)
+      link, names_after = list_down_to_dangling_link(path)
+      return target unless link && symlinks_left.positive?
 
-      refresh(File.join(link_target(link), *names_after), symlinks_left - 1)
+      target = File.join(link_target(link), *names_after)
+      refresh(target, symlinks_left - 1, target)
     end
 
     # Lists the deepest existing ancestor of the path and each directory below it, as far as they exist.
     # @return [Array(String, Array<String>), nil] the first symlink on the way that doesn't resolve,
     #   with the names that follow it in the path
-    def descend(path)
-      dir = deepest_existing_ancestor(path)
-      list(dir)
+    def list_down_to_dangling_link(path)
+      list(dir = deepest_existing_ancestor(path))
       names = path.delete_prefix(dir).split('/').reject(&:empty?)
       names.each_with_index do |name, index|
         child = File.join(dir, name)
-        return [child, names.drop(index + 1)] if !File.directory?(child) && File.symlink?(child)
-        break unless File.directory?(child)
+        directory = File.directory?(child)
+        return [child, names.drop(index + 1)] if !directory && File.symlink?(child)
+        break unless directory
 
         list(dir = child)
       end
