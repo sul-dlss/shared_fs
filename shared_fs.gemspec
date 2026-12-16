@@ -12,7 +12,7 @@ Gem::Specification.new do |spec|
                      'and publishes files atomically so that readers on other hosts never see partial writes.'
   spec.homepage = 'https://github.com/sul-dlss/shared_fs'
   spec.license = 'Apache-2.0'
-  spec.required_ruby_version = '>= 3.4'
+  spec.required_ruby_version = '>= 4.0'
 
   spec.metadata['homepage_uri'] = spec.homepage
   spec.metadata['source_code_uri'] = 'https://github.com/sul-dlss/shared_fs'
