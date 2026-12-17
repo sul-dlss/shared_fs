@@ -62,7 +62,16 @@ module SharedFs
       shortfall = File.open(path) { |io| expectation.file_shortfall(io) }
       "exists, #{shortfall}" if shortfall
     rescue *config.transient_errors => e
-      STATE_DESCRIPTIONS.fetch(e.class, e.class.name)
+      e.is_a?(Errno::ENOENT) ? refresh_missing : STATE_DESCRIPTIONS.fetch(e.class, e.class.name)
+    end
+
+    # Lists the directories on the way to a missing file, so that the next poll isn't answered from
+    # a cached "not found".
+    # @return [String] the state of the missing file, naming the target of a symlink that doesn't resolve
+    def refresh_missing
+      missing = STATE_DESCRIPTIONS.fetch(Errno::ENOENT)
+      target = DirectoryRefresher.new.call(path)
+      target ? "#{missing} symlink target #{target}" : missing
     end
 
     # Exponential backoff with jitter: the jittered fraction of the backoff is randomized.
