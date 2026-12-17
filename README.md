@@ -82,6 +82,33 @@ The last is the message of the `SharedFs::NotYet` the block raised; without a me
 
 Every call that had to wait logs the path, attempts, elapsed time, and outcome: at `INFO` when the file became ready, at `WARN` when it raised `NotReady`, and at `ERROR` when another error was raised after waiting. A call that finds the file on the first attempt logs nothing. Logs go to standard error by default; set another logger in the configuration (see below).
 
+### Writing a file atomically
+
+```ruby
+SharedFs.write(path) { |io| io.write(xml) }
+SharedFs.copy(src, dest)
+```
+
+`write(path)` yields a file opened for binary writing and returns the path once the file is written. Readers, on this host or another, see either the old file (or none) or the complete new one, never a partial one:
+
+1. The block writes to a temp file in the same directory as `path`.
+2. Once the block completes, the temp file is flushed and fsynced, then renamed over `path`.
+3. The parent directory is fsynced, so that the rename itself is durable.
+
+If the block (or any step) raises, the temp file is removed, `path` is left as it was (or still doesn't exist), and the error is raised. A new file gets the mode `File.write` would give it; a file that is replaced keeps its mode.
+
+`copy(src, dest)` copies `src` to `dest` in the same way and returns `dest`. `dest` is the path of the file to write, not a directory to copy into.
+
+#### Temp files
+
+A temp file is named `.<basename>.shared_fs-<12 hex digits>.tmp` in the destination's directory, e.g. `.file.xml.shared_fs-3f9a0c1b2d4e.tmp` while writing `file.xml`. It is hidden from most listings by its leading dot. To skip temp files in a listing, match their basenames with `SharedFs::TEMP_FILE_PATTERN`:
+
+```ruby
+Dir.children(dir).grep_v(SharedFs::TEMP_FILE_PATTERN)
+```
+
+A temp file is left behind only if the process dies while writing it.
+
 ## Configuration
 
 One policy governs all SharedFs calls. Set it once, e.g., in a Rails initializer:
