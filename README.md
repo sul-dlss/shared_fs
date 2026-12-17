@@ -95,13 +95,15 @@ SharedFs.copy(src, dest)
 2. Once the block completes, the temp file is flushed and fsynced, then renamed over `path`.
 3. The parent directory is fsynced, so that the rename itself is durable.
 
-If the block (or any step) raises, the temp file is removed, `path` is left as it was (or still doesn't exist), and the error is raised. A new file gets the mode `File.write` would give it; a file that is replaced keeps its mode.
+If the block, or any step before the rename, raises, the temp file is removed, `path` is left as it was (or still doesn't exist), and the error is raised. If fsyncing the directory raises, the file has already been written; a file system that doesn't support fsyncing a directory (`EINVAL`, `ENOTSUP`, or `EBADF`) is not an error.
 
-`copy(src, dest)` copies `src` to `dest` in the same way and returns `dest`. `dest` is the path of the file to write, not a directory to copy into.
+A new file gets the mode `File.write` would give it; a file that is replaced keeps its mode. Because the temp file is renamed over `path`, a symbolic link at `path` is replaced by the new file rather than written through, and a hard link to the old file keeps the old content.
+
+`copy(src, dest)` copies `src` to `dest` in the same way and returns `dest`. `dest` is the path of the file to write, not a directory to copy into, and gets its mode as `write` would, not `src`'s.
 
 #### Temp files
 
-A temp file is named `.<basename>.shared_fs-<12 hex digits>.tmp` in the destination's directory, e.g. `.file.xml.shared_fs-3f9a0c1b2d4e.tmp` while writing `file.xml`. It is hidden from most listings by its leading dot. To skip temp files in a listing, match their basenames with `SharedFs::TEMP_FILE_PATTERN`:
+A temp file is named `.<basename>.shared_fs-<12 hex digits>.tmp` in the destination's directory (with the basename cut to its first 200 bytes), e.g. `.file.xml.shared_fs-3f9a0c1b2d4e.tmp` while writing `file.xml`. It is hidden from most listings by its leading dot. To skip temp files in a listing, match their basenames with `SharedFs::TEMP_FILE_PATTERN`:
 
 ```ruby
 Dir.children(dir).grep_v(SharedFs::TEMP_FILE_PATTERN)
@@ -111,7 +113,7 @@ A temp file is left behind only if the process dies while writing it.
 
 ## Configuration
 
-One policy governs all SharedFs calls. Set it once, e.g., in a Rails initializer:
+One policy governs all SharedFs calls that wait (`wait_for`). Set it once, e.g., in a Rails initializer:
 
 ```ruby
 SharedFs.configure do |config|
@@ -142,7 +144,7 @@ SharedFs.configure { |config| config.transient_errors += [Errno::EIO] }
 
 ### Per-call overrides
 
-Every call takes any setting as a keyword, which applies to that call only:
+Every call that waits takes any setting as a keyword, which applies to that call only:
 
 ```ruby
 SharedFs.wait_for(path, deadline: 300, max_delay: 30)

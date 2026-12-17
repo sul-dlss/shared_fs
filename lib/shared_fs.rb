@@ -9,7 +9,7 @@ Zeitwerk::Loader.for_gem.setup
 module SharedFs
   # Matches the basename of a temp file that SharedFs.write or SharedFs.copy is writing:
   # ".<destination basename>.shared_fs-<12 hex digits>.tmp", in the destination's directory.
-  TEMP_FILE_PATTERN = /\A\..+\.shared_fs-[0-9a-f]{12}\.tmp\z/
+  TEMP_FILE_PATTERN = AtomicWriter::TEMP_FILE_PATTERN
 
   class << self
     # @return [Configuration] the global policy for SharedFs calls
