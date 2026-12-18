@@ -6,7 +6,7 @@
 
 Utilities for dealing with the foibles of shared file systems.
 
-SDR applications share files over NFS and CephFS. A file written on one server is often not visible, or not complete, when another server reads it soon after. This gem gives SDR applications one consistent, observable way to wait for files to reach an expected state and to publish files atomically. See [sul-dlss/dor-services-app#6384](https://github.com/sul-dlss/dor-services-app/issues/6384) for the survey of current mitigations and the draft ADR.
+SDR applications share files over NFS and CephFS. A file written on one server is often not visible, or not complete, when another server reads it soon after. This gem gives SDR applications one consistent, observable way to wait for files to reach an expected state (or, when latency appears over HTTP, for a response to), and to publish files atomically. See [sul-dlss/dor-services-app#6384](https://github.com/sul-dlss/dor-services-app/issues/6384) for the survey of current mitigations and the draft ADR.
 
 ## Installation
 
@@ -83,7 +83,7 @@ The second is for a file that is a symlink, or is reached through one, whose tar
 
 ### Logging
 
-Every call that had to wait logs the path (or, for `poll`, the label), attempts, elapsed time, and outcome: at `INFO` when the file became ready, at `WARN` when it raised `NotReady`, and at `ERROR` when another error was raised after waiting. A call that is ready on the first attempt logs nothing. Logs go to standard error by default; set another logger in the configuration (see below).
+Every call that had to wait logs the path (or, for `poll`, the label), attempts, elapsed time, and outcome: at `INFO` when it became ready, at `WARN` when it raised `NotReady`, and at `ERROR` when another error was raised after waiting. A call that is ready on the first attempt logs nothing. Logs go to standard error by default; set another logger in the configuration (see below).
 
 ### Polling when latency appears over HTTP
 
@@ -182,7 +182,7 @@ Every call that waits takes any setting as a keyword, which applies to that call
 SharedFs.wait_for(path, deadline: 300, max_delay: 30)
 ```
 
-An unknown setting raises `ArgumentError`.
+An unknown setting raises `ArgumentError`. `transient_errors` has no effect on `poll`, which retries no errors but `SharedFs::NotYet`.
 
 ### Metrics hook
 

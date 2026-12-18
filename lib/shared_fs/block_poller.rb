@@ -14,6 +14,7 @@ module SharedFs
 
     private
 
+    # result is the block's last result, set by observe
     attr_reader :block, :result
 
     # Errors other than SharedFs::NotYet are raised.

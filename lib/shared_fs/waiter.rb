@@ -10,14 +10,16 @@ module SharedFs
     # @param config [Configuration]
     # @param expectation [Expectation] the state the file must reach
     def initialize(path, config:, expectation: Expectation.new)
-      super(path, config:, path:)
+      super(path, config:)
+      @path = path
       @expectation = expectation
     end
 
     private
 
-    attr_reader :expectation
+    attr_reader :path, :expectation
 
+    # @return [String, Pathname] the path, as given
     def result
       path
     end

@@ -9,14 +9,12 @@ module SharedFs
 
     # @param label [#to_s] identifies the call in logs, NotReady messages, and the on_wait hook
     # @param config [Configuration]
-    # @param path [String, Pathname, nil] the path waited for, if any, as given to the on_wait hook
-    def initialize(label, config:, path: nil)
+    def initialize(label, config:)
       @label = label
       @config = config
-      @path = path
     end
 
-    # @return the result, once ready
+    # @return [Object] the result, once ready
     # @raise [SharedFs::NotReady] if not ready by the deadline
     def call
       @attempts = 0
@@ -31,17 +29,20 @@ module SharedFs
 
     private
 
-    attr_reader :label, :config, :path, :attempts
+    attr_reader :label, :config, :attempts
 
     # @return [String, nil] the state of something that is not ready, or nil if it is ready
     def observe
       raise NotImplementedError
     end
 
-    # @return the value to return once ready
+    # @return [Object] the value to return once ready (called only after observe returns nil)
     def result
       raise NotImplementedError
     end
+
+    # @return [String, Pathname, nil] the path waited for, if any, as given to the on_wait hook
+    def path; end
 
     def poll
       loop do
