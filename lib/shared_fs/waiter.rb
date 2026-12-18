@@ -2,48 +2,24 @@
 
 module SharedFs
   # Polls a path until the file exists and meets an expectation, backing off between polls until a deadline.
-  class Waiter
+  class Waiter < Poller
     # How a not-ready file is described, by error; other transient errors are described by class name
     STATE_DESCRIPTIONS = { Errno::ENOENT => 'missing', Errno::ESTALE => 'stale' }.freeze
-    # The level at which each outcome of a call that had to wait is logged
-    LOG_LEVELS = { ready: :info, not_ready: :warn, error: :error }.freeze
 
     # @param path [String, Pathname]
     # @param config [Configuration]
     # @param expectation [Expectation] the state the file must reach
     def initialize(path, config:, expectation: Expectation.new)
-      @path = path
-      @config = config
+      super(path, config:, path:)
       @expectation = expectation
-    end
-
-    # @return the path, once the file exists and meets the expectation
-    # @raise [SharedFs::NotReady] if the file does not reach the expected state by the deadline
-    def call
-      @attempts = 0
-      @started_at = config.clock.call
-      poll
-    rescue NotReady
-      raise
-    rescue StandardError => e
-      report(:error, e.class.name, error: e) if attempts > 1
-      raise
     end
 
     private
 
-    attr_reader :path, :config, :expectation, :attempts
+    attr_reader :expectation
 
-    def poll
-      loop do
-        @attempts += 1
-        state = observe
-        return return_ready if state.nil?
-
-        remaining = config.deadline - elapsed
-        raise_not_ready(state) unless remaining.positive?
-        config.sleeper.call([delay, remaining].min)
-      end
+    def result
+      path
     end
 
     # The block is checked outside the rescue, so that errors it raises are not taken for transient ones.
@@ -72,50 +48,6 @@ module SharedFs
       missing = STATE_DESCRIPTIONS.fetch(Errno::ENOENT)
       target = DirectoryRefresher.new.call(path)
       target ? "#{missing} symlink target #{target}" : missing
-    end
-
-    # Exponential backoff with jitter: the jittered fraction of the backoff is randomized.
-    # With the default jitter (0.5), delays are between half and all of the backoff, so they still grow.
-    def delay
-      jittered = (backoff * config.jitter).to_f
-      backoff - jittered + (jittered.positive? ? Random.rand(jittered) : 0)
-    end
-
-    def backoff
-      [config.base_delay * (2**(attempts - 1)), config.max_delay].min
-    end
-
-    def return_ready
-      report(:ready, 'ready') if attempts > 1
-      path
-    end
-
-    def raise_not_ready(state)
-      seconds = elapsed
-      error = NotReady.new(describe(state, seconds))
-      report(:not_ready, state, error:, seconds:)
-      raise error
-    end
-
-    # Logs the outcome and, if the call had to wait, calls the on_wait hook.
-    def report(outcome, state, error: nil, seconds: elapsed)
-      config.logger.public_send(LOG_LEVELS.fetch(outcome), describe(state, seconds))
-      call_hook(Wait.new(path:, attempts:, elapsed: seconds, outcome:, error:)) if attempts > 1
-    end
-
-    # A failing hook (e.g., metrics being unavailable) is logged rather than failing the call.
-    def call_hook(wait)
-      config.on_wait&.call(wait)
-    rescue StandardError => e
-      config.logger.error("#{path}: on_wait hook failed: #{e.class}: #{e.message}")
-    end
-
-    def describe(state, seconds)
-      "#{path}: #{state}, after #{attempts} attempts over #{format('%.1f', seconds)} s"
-    end
-
-    def elapsed
-      config.clock.call - @started_at
     end
   end
 end

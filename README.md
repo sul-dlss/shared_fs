@@ -83,7 +83,36 @@ The second is for a file that is a symlink, or is reached through one, whose tar
 
 ### Logging
 
-Every call that had to wait logs the path, attempts, elapsed time, and outcome: at `INFO` when the file became ready, at `WARN` when it raised `NotReady`, and at `ERROR` when another error was raised after waiting. A call that finds the file on the first attempt logs nothing. Logs go to standard error by default; set another logger in the configuration (see below).
+Every call that had to wait logs the path (or, for `poll`, the label), attempts, elapsed time, and outcome: at `INFO` when the file became ready, at `WARN` when it raised `NotReady`, and at `ERROR` when another error was raised after waiting. A call that is ready on the first attempt logs nothing. Logs go to standard error by default; set another logger in the configuration (see below).
+
+### Polling when latency appears over HTTP
+
+Sometimes latency appears as a response rather than a file: e.g., Preservation Catalog not yet reporting a version that was just stored. `poll` gives those callers the same policy, `NotReady`, logging, and metrics hook as `wait_for`, without a path:
+
+```ruby
+SharedFs.poll(label: "#{druid} v#{version} from preservation", timeout: 30) do
+  preservation_client.objects.current_version(druid) >= version
+end
+```
+
+`poll` returns the block's first truthy result. While the block returns a falsy value or raises `SharedFs::NotYet`, it is called again, with the same backoff as `wait_for`, until the deadline, and then `SharedFs::NotReady` is raised. Any other error the block raises is raised immediately, without waiting, including the errors (such as `ENOENT`) that `wait_for` retries; to retry an error (e.g., a "not found" response for something not there yet), rescue it and raise `SharedFs::NotYet` with its message:
+
+```ruby
+SharedFs.poll(label: "#{druid} #{filepath} from preservation") do
+  preservation_client.objects.content(druid:, filepath:, version:)
+rescue Preservation::Client::NotFoundError => e
+  raise SharedFs::NotYet, e.message
+end
+```
+
+`label` identifies the poll in log messages, `NotReady` messages, and the [metrics hook](#metrics-hook), where `wait_for` uses the path; it defaults to `poll`. `timeout` is the total seconds to wait; it defaults to the configured `deadline`, and giving both `timeout` and `deadline` raises `ArgumentError`. Like `wait_for`, `poll` takes any other setting as a [per-call override](#per-call-overrides).
+
+`NotReady` messages and log messages give the label, the last result or `NotYet` message, the number of attempts, and the time spent, e.g.:
+
+```
+bc123df4567 v3 from preservation: block returned false, after 7 attempts over 30.0 s
+bc123df4567 content/file.txt from preservation: not yet: Object not found, after 13 attempts over 120.0 s
+```
 
 ### Writing a file atomically
 
@@ -116,7 +145,7 @@ A temp file is left behind only if the process dies while writing it.
 
 ## Configuration
 
-One policy governs all SharedFs calls that wait (`wait_for`). Set it once, e.g., in a Rails initializer:
+One policy governs all SharedFs calls that wait (`wait_for` and `poll`). Set it once, e.g., in a Rails initializer:
 
 ```ruby
 SharedFs.configure do |config|
@@ -131,7 +160,7 @@ end
 | `base_delay` | `0.5` | Seconds of backoff after the first attempt; it doubles after each attempt |
 | `max_delay` | `15` | Cap on the backoff, in seconds |
 | `jitter` | `0.5` | Fraction of each backoff that is randomized, from `0` (none) to `1` (all); `0.5` sleeps between half and all of the backoff; other values raise `ArgumentError` |
-| `transient_errors` | `[Errno::ENOENT, Errno::ESTALE]` | Errors that mean "not ready yet" and are retried; any other error is raised immediately |
+| `transient_errors` | `[Errno::ENOENT, Errno::ESTALE]` | Errors opening the file that mean "not ready yet" and are retried by `wait_for`; any other error is raised immediately. `poll` retries no errors but `SharedFs::NotYet` |
 | `logger` | a `Logger` to standard error | Where waits are logged |
 | `sleeper` | `Kernel.sleep` | Called with the seconds to sleep between attempts |
 | `clock` | a monotonic clock | Called with no arguments, returning the current time in seconds |
@@ -157,7 +186,7 @@ An unknown setting raises `ArgumentError`.
 
 ### Metrics hook
 
-`on_wait` is called with a `SharedFs::Wait` for every call that had to wait, and not for calls that found the file on the first attempt. It has the `path`, the number of `attempts`, the `elapsed` seconds, the `outcome` (`:ready`, `:not_ready` when `NotReady` was raised, or `:error` when another error was raised), and the `error` raised (`nil` when ready):
+`on_wait` is called with a `SharedFs::Wait` for every call that had to wait, and not for calls that were ready on the first attempt. It has the `label` (the path, for `wait_for`; the label, for `poll`), the `path` (`nil` for `poll`), the number of `attempts`, the `elapsed` seconds, the `outcome` (`:ready`, `:not_ready` when `NotReady` was raised, or `:error` when another error was raised), and the `error` raised (`nil` when ready):
 
 ```ruby
 SharedFs.configure do |config|
