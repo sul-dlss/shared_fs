@@ -167,13 +167,34 @@ A new file gets the mode `File.write` would give it; a file that is replaced kee
 
 #### Temp files
 
-A temp file is named `.<basename>.shared_fs-<12 hex digits>.tmp` in the destination's directory (with the basename cut to its first 200 bytes), e.g. `.file.xml.shared_fs-3f9a0c1b2d4e.tmp` while writing `file.xml`. It is hidden from most listings by its leading dot. To skip temp files in a listing, match their basenames with `SharedFs::TEMP_FILE_PATTERN`:
+A temp file is named `.<basename>.shared_fs-<12 hex digits>.tmp` in the destination's directory (with the basename cut to its first 200 bytes), e.g. `.file.xml.shared_fs-3f9a0c1b2d4e.tmp` while writing `file.xml`. It is hidden from most listings by its leading dot, and [`entries`](#listing-a-directory) skips it. To skip temp files in another listing, match their basenames with `SharedFs::TEMP_FILE_PATTERN`:
 
 ```ruby
 Dir.children(dir).grep_v(SharedFs::TEMP_FILE_PATTERN)
 ```
 
 A temp file is left behind only if the process dies while writing it.
+
+### Creating a directory
+
+```ruby
+SharedFs.mkdir_p(dir)
+```
+
+`mkdir_p(dir)` creates `dir` and any missing parents, and returns `dir`. Another process, on this host or another, may create the same directory at the same time, so a directory that already exists (`EEXIST`) is success. Unlike `FileUtils.mkdir_p`, it doesn't then need to see the directory: an NFS client can cache that a path doesn't exist after another host has created it, so a path that answers `EEXIST` but can't be seen is taken to be the directory.
+
+`EEXIST` is raised only when something other than a directory is seen at `dir` (e.g., a file, or a symbolic link that doesn't resolve). Other errors (e.g., `ENOTDIR` when a parent is a file, or `EACCES`) are raised as usual.
+
+### Listing a directory
+
+```ruby
+SharedFs.entries(dir)
+```
+
+`entries(dir)` returns the names of the entries in `dir`, like `Dir.children` (without `.` and `..`, in no particular order), but skips files that aren't really there:
+
+- NFS silly-renamed files: when a file that is open on an NFS client is deleted, the client renames it to `.nfs` followed by hex digits (a "silly rename", e.g. `.nfs000000000123456700000001`) and removes it once the file is closed.
+- [temp files](#temp-files) that `write` or `copy` is writing, or left behind when its process died.
 
 ## Configuration
 

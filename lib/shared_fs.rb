@@ -93,5 +93,21 @@ module SharedFs
         write(dest) { |io| IO.copy_stream(source, io) }
       end
     end
+
+    # Creates a directory and any missing parents. EEXIST is success, since another process may
+    # create the directory concurrently, unless something other than a directory is seen at the path.
+    # @param dir [String, Pathname]
+    # @return [String, Pathname] dir, once it exists
+    def mkdir_p(dir)
+      Directory.mkdir_p(dir)
+    end
+
+    # Lists a directory, skipping files that aren't really there: NFS silly-renamed files and
+    # temp files that write or copy is writing (or left behind).
+    # @param dir [String, Pathname]
+    # @return [Array<String>] the names of the entries in dir, without . and ..
+    def entries(dir)
+      Directory.entries(dir)
+    end
   end
 end
