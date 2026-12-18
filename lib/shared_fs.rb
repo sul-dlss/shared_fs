@@ -7,6 +7,10 @@ Zeitwerk::Loader.for_gem.setup
 
 # Utilities for reading and writing files on shared file systems despite latency.
 module SharedFs
+  # Matches the basename of a temp file that SharedFs.write or SharedFs.copy is writing:
+  # ".<destination basename>.shared_fs-<12 hex digits>.tmp", in the destination's directory.
+  TEMP_FILE_PATTERN = AtomicWriter::TEMP_FILE_PATTERN
+
   class << self
     # @return [Configuration] the global policy for SharedFs calls
     def config
@@ -35,6 +39,24 @@ module SharedFs
     # @raise [SharedFs::NotReady] if the file does not reach the expected state by the deadline
     def wait_for(path, size: nil, md5: nil, **overrides, &check_proc)
       Waiter.new(path, config: config.with(**overrides), expectation: Expectation.new(size:, md5:, check_proc:)).call
+    end
+
+    # Writes a file atomically.
+    # @param path [String, Pathname]
+    # @yieldparam io [File] the temp file to write to
+    # @return [String, Pathname] the path, once the file is written
+    def write(path, &)
+      AtomicWriter.new(path).call(&)
+    end
+
+    # Copies a file atomically, in the same way as write.
+    # @param src [String, Pathname]
+    # @param dest [String, Pathname] the destination file (not a directory)
+    # @return [String, Pathname] dest, once the copy is written
+    def copy(src, dest)
+      File.open(src, 'rb') do |source|
+        write(dest) { |io| IO.copy_stream(source, io) }
+      end
     end
   end
 end
