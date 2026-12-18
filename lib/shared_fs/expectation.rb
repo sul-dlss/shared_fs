@@ -36,7 +36,7 @@ module SharedFs
       result = check_proc.call(Pathname(path))
       "block returned #{result.inspect}" unless result
     rescue NotYet => e
-      e.message.empty? || e.message == e.class.name ? 'not yet' : "not yet: #{e.message}"
+      e.state
     end
 
     private

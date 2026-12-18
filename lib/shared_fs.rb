@@ -41,6 +41,22 @@ module SharedFs
       Waiter.new(path, config: config.with(**overrides), expectation: Expectation.new(size:, md5:, check_proc:)).call
     end
 
+    # Polls a block until it returns a truthy result, for latency that appears other than as a file
+    # (e.g., as an HTTP response), with the same policy, logging, and on_wait hook as wait_for.
+    # @param label [#to_s] identifies the poll in logs, NotReady messages, and the on_wait hook
+    # @param timeout [Numeric, nil] total seconds to wait (default the configured deadline)
+    # @param overrides [Hash] other settings of Configuration that apply to this call only
+    # @yieldreturn [Object] falsy if not ready yet (or raise SharedFs::NotYet)
+    # @return [Object] the block's first truthy result
+    # @raise [SharedFs::NotReady] if the block does not return a truthy result by the deadline
+    # @raise [ArgumentError] if both timeout and deadline are given
+    def poll(label: 'poll', timeout: nil, **overrides, &)
+      raise ArgumentError, 'give timeout or deadline, not both' if timeout && overrides.key?(:deadline)
+
+      overrides[:deadline] = timeout if timeout
+      BlockPoller.new(label, config: config.with(**overrides), &).call
+    end
+
     # Writes a file atomically.
     # @param path [String, Pathname]
     # @yieldparam io [File] the temp file to write to
