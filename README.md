@@ -132,8 +132,8 @@ SharedFs.entries(dir)
 
 `entries(dir)` returns the names of the entries in `dir`, like `Dir.children` (without `.` and `..`, in no particular order), but skips files that aren't really there:
 
-- `.nfs*` files: when a file that is open on an NFS client is deleted, the client renames it to `.nfs` followed by hex digits (a "silly rename") and removes it once the file is closed.
-- [temp files](#temp-files) that `write` or `copy` is writing.
+- NFS silly-renamed files: when a file that is open on an NFS client is deleted, the client renames it to `.nfs` followed by hex digits (a "silly rename", e.g. `.nfs000000000123456700000001`) and removes it once the file is closed.
+- [temp files](#temp-files) that `write` or `copy` is writing, or left behind when its process died.
 
 ## Configuration
 

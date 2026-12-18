@@ -68,7 +68,7 @@ module SharedFs
     end
 
     # Lists a directory, skipping files that aren't really there: NFS silly-renamed files and
-    # temp files that write or copy is writing.
+    # temp files that write or copy is writing (or left behind).
     # @param dir [String, Pathname]
     # @return [Array<String>] the names of the entries in dir, without . and ..
     def entries(dir)

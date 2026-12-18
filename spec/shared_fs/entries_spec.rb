@@ -5,13 +5,13 @@ require 'tmpdir'
 RSpec.describe SharedFs, '.entries' do
   let(:dir) { Dir.mktmpdir }
 
-  after { FileUtils.remove_entry(dir) }
-
   before do
     File.write(File.join(dir, 'file.xml'), 'xml')
     File.write(File.join(dir, '.hidden'), 'hidden')
     Dir.mkdir(File.join(dir, 'subdir'))
   end
+
+  after { FileUtils.remove_entry(dir) }
 
   it 'returns the names of the files and directories in the directory, without . and ..' do
     expect(described_class.entries(dir)).to contain_exactly('file.xml', '.hidden', 'subdir')
@@ -22,6 +22,14 @@ RSpec.describe SharedFs, '.entries' do
 
     it 'skips it' do
       expect(described_class.entries(dir)).to contain_exactly('file.xml', '.hidden', 'subdir')
+    end
+  end
+
+  context 'when the directory holds a file whose name only starts with .nfs' do
+    before { File.write(File.join(dir, '.nfsrc'), 'config') }
+
+    it 'lists it' do
+      expect(described_class.entries(dir)).to contain_exactly('file.xml', '.hidden', 'subdir', '.nfsrc')
     end
   end
 

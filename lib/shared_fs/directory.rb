@@ -4,14 +4,11 @@ module SharedFs
   # Directory helpers that tolerate shared file system quirks.
   module Directory
     # Matches the basename of a file that an NFS client has renamed because it was deleted while open
-    # (a "silly rename"); the client removes it once the file is closed.
-    NFS_SILLY_RENAME_PATTERN = /\A\.nfs/
+    # (a "silly rename": ".nfs" and hex digits); the client removes it once the file is closed.
+    NFS_SILLY_RENAME_PATTERN = /\A\.nfs\h+\z/
 
     module_function
 
-    # Creates a directory and any missing parents. EEXIST is success, since another process
-    # (on this host or another) may create the directory concurrently, unless something
-    # other than a directory is seen at the path.
     # @param dir [String, Pathname]
     # @return [String, Pathname] dir
     def mkdir_p(dir)
@@ -22,10 +19,10 @@ module SharedFs
     end
 
     # @param dir [String, Pathname]
-    # @return [Array<String>] the names of the entries in dir, without . and .., .nfs* files,
-    #   or temp files that SharedFs.write or SharedFs.copy is writing
+    # @return [Array<String>] the names of the entries in dir, without . and .., NFS silly-renamed files,
+    #   or SharedFs temp files
     def entries(dir)
-      Dir.children(dir).grep_v(NFS_SILLY_RENAME_PATTERN).grep_v(AtomicWriter::TEMP_FILE_PATTERN)
+      Dir.children(dir).grep_v(NFS_SILLY_RENAME_PATTERN).grep_v(TEMP_FILE_PATTERN)
     end
 
     def mkdir(dir)

@@ -3,6 +3,7 @@
 require 'tmpdir'
 
 RSpec.describe SharedFs, '.mkdir_p' do
+  # Created before any example stubs Dir.mkdir, which Dir.mktmpdir calls.
   let!(:root) { Dir.mktmpdir }
   let(:dir) { File.join(root, 'a', 'b', 'c') }
 
