@@ -57,6 +57,25 @@ module SharedFs
       BlockPoller.new(label, config: config.with(**overrides), &).call
     end
 
+    # Waits for a directory to exist and contain every expected file.
+    # @param dir [String, Pathname]
+    # @param files [Array<String>] the paths of the expected files, relative to the directory
+    # @param overrides [Hash] settings of Configuration that apply to this call only (e.g., deadline: 300)
+    # @return [String, Pathname] the directory, once it exists and contains every expected file
+    # @raise [SharedFs::NotReady] if the directory is missing, or lacks an expected file, at the deadline
+    def wait_for_dir(dir, files: [], **overrides)
+      DirWaiter.new(dir, files:, config: config.with(**overrides)).call
+    end
+
+    # Waits for a path to no longer exist.
+    # @param path [String, Pathname]
+    # @param overrides [Hash] settings of Configuration that apply to this call only (e.g., deadline: 300)
+    # @return [String, Pathname] the path, once it no longer exists
+    # @raise [SharedFs::NotReady] if the path still exists at the deadline
+    def wait_until_gone(path, **overrides)
+      GoneWaiter.new(path, config: config.with(**overrides)).call
+    end
+
     # Writes a file atomically.
     # @param path [String, Pathname]
     # @yieldparam io [File] the temp file to write to

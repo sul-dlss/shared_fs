@@ -2,8 +2,9 @@
 
 module SharedFs
   # Polls a path until the file exists and meets an expectation, backing off between polls until a deadline.
+  # Subclasses wait for other states (e.g., DirWaiter, GoneWaiter) by overriding #observe.
   class Waiter < Poller
-    # How a not-ready file is described, by error; other transient errors are described by class name
+    # How a path that is not ready is described, by error; other transient errors are described by class name
     STATE_DESCRIPTIONS = { Errno::ENOENT => 'missing', Errno::ESTALE => 'stale' }.freeze
 
     # @param path [String, Pathname]
@@ -40,7 +41,12 @@ module SharedFs
       shortfall = File.open(path) { |io| expectation.file_shortfall(io) }
       "exists, #{shortfall}" if shortfall
     rescue *config.transient_errors => e
-      e.is_a?(Errno::ENOENT) ? refresh_missing : STATE_DESCRIPTIONS.fetch(e.class, e.class.name)
+      transient_state(e)
+    end
+
+    # @return [String] the state of a path for which a transient error was raised, refreshing a missing one
+    def transient_state(error)
+      error.is_a?(Errno::ENOENT) ? refresh_missing : STATE_DESCRIPTIONS.fetch(error.class, error.class.name)
     end
 
     # Lists the directories on the way to a missing file, so that the next poll isn't answered from

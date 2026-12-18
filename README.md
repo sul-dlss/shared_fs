@@ -81,9 +81,41 @@ If the file isn't ready by the deadline, `wait_for` raises `SharedFs::NotReady`.
 
 The second is for a file that is a symlink, or is reached through one, whose target doesn't resolve: it names the target, since that is what is missing. The last is the message of the `SharedFs::NotYet` the block raised; without a message, the state is `exists, not yet`. If the block raises another error, it is logged (when the call had waited) like any other error.
 
+### Waiting for a directory
+
+```ruby
+SharedFs.wait_for_dir(dir, files: expected_filenames)
+```
+
+`wait_for_dir(dir, files:)` returns the directory once it exists and contains every expected file. `files` are paths relative to the directory, and may be in subdirectories (e.g., `content/folder1/image1.tif`); without `files`, it waits only for the directory. It uses the same [configuration](#configuration), [logging](#logging), and [metrics hook](#metrics-hook) as `wait_for`, and polls in the same way.
+
+Each poll lists the directory, and each subdirectory that holds an expected file, and an expected file is present once it is listed. Listing a directory makes an NFS client look again for entries it has cached as missing. While the directory, or a subdirectory, is missing, each poll also lists the directories on the way to it, as `wait_for` does for a missing file (including along a symlink that doesn't resolve). A file is not checked beyond being listed: to wait for a file's size or digest, use `wait_for`.
+
+As with `wait_for`, only `ENOENT` and `ESTALE` (or the configured transient errors) mean "not ready yet". Any other error is raised immediately: for example, `ENOTDIR` when `dir` is a file. If the directory isn't ready by the deadline, `SharedFs::NotReady` names the first 10 missing files and counts the rest, e.g.:
+
+```
+/dor/staging/bc123df4567: missing, after 13 attempts over 120.0 s
+/dor/staging/bc123df4567: exists, missing 2 of 5 files: content/a.tif, content/b.tif, after 13 attempts over 120.0 s
+/dor/staging/bc123df4567: exists, missing 12 of 12 files: content/1.tif, ..., content/10.tif, and 2 more, after 13 attempts over 120.0 s
+```
+
+### Waiting for a path to be gone
+
+```ruby
+SharedFs.wait_until_gone(dir)
+```
+
+`wait_until_gone(path)` returns the path once it no longer exists, whether it is a file, a directory, or a symlink (which is checked for itself, not its target). It uses the same configuration, logging, and metrics hook as `wait_for`; a call that had to wait logs `gone`, and its `on_wait` outcome is `:ready`.
+
+Each poll lists the path's parent directory, since an NFS client can answer from cached attributes for a path that has been removed, and the path is gone once it isn't listed or its parent doesn't exist (whether or not `ENOENT` is a configured transient error). `ESTALE` (or another configured transient error) means "not ready yet"; any other error is raised immediately. If the path still exists at the deadline, `SharedFs::NotReady` is raised, e.g.:
+
+```
+/dor/workspace/bc123df4567: exists, after 13 attempts over 120.0 s
+```
+
 ### Logging
 
-Every call that had to wait logs the path (or, for `poll`, the label), attempts, elapsed time, and outcome: at `INFO` when it became ready, at `WARN` when it raised `NotReady`, and at `ERROR` when another error was raised after waiting. A call that is ready on the first attempt logs nothing. Logs go to standard error by default; set another logger in the configuration (see below).
+Every call that had to wait logs the path (or, for `poll`, the label), attempts, elapsed time, and outcome: at `INFO` when it became ready (or, for `wait_until_gone`, gone), at `WARN` when it raised `NotReady`, and at `ERROR` when another error was raised after waiting. A call that is ready on the first attempt logs nothing. Logs go to standard error by default; set another logger in the configuration (see below).
 
 ### Polling when latency appears over HTTP
 
@@ -145,7 +177,7 @@ A temp file is left behind only if the process dies while writing it.
 
 ## Configuration
 
-One policy governs all SharedFs calls that wait (`wait_for` and `poll`). Set it once, e.g., in a Rails initializer:
+One policy governs all SharedFs calls that wait (`wait_for`, `wait_for_dir`, `wait_until_gone`, and `poll`). Set it once, e.g., in a Rails initializer:
 
 ```ruby
 SharedFs.configure do |config|

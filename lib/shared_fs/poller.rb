@@ -68,8 +68,13 @@ module SharedFs
     end
 
     def return_ready
-      report(:ready, 'ready') if attempts > 1
+      report(:ready, ready_state) if attempts > 1
       result
+    end
+
+    # @return [String] how a call that had to wait is described once it is ready
+    def ready_state
+      'ready'
     end
 
     def raise_not_ready(state)
